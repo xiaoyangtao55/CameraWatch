@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Media;
 
 namespace CameraWatch;
 
@@ -12,7 +11,8 @@ internal sealed class TrayApp : ApplicationContext
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _statusItem;
     private readonly ToolStripMenuItem _autoStartItem;
-    private readonly ToolStripMenuItem _soundLabelItem;
+    private readonly ToolStripMenuItem _occupyLabel;
+    private readonly ToolStripMenuItem _releaseLabel;
     private readonly Control _marshal; // 用于把回调切换到 UI 线程
     private CameraActivityMonitor? _monitor;
     private DateTime _lastAlertUtc = DateTime.MinValue;
@@ -31,16 +31,21 @@ internal sealed class TrayApp : ApplicationContext
         _autoStartItem.Click += (_, _) => ToggleAutoStart();
 
         var soundMenu = new ToolStripMenuItem("提示音");
-        _soundLabelItem = new ToolStripMenuItem("当前：系统默认") { Enabled = false };
-        var chooseSound = new ToolStripMenuItem("选择 wav 文件…", null, (_, _) => ChooseSound());
-        var previewSound = new ToolStripMenuItem("试听", null, (_, _) => PlayAlertSound());
-        var resetSound = new ToolStripMenuItem("使用系统默认", null, (_, _) => ResetSound());
+        _occupyLabel = new ToolStripMenuItem("占用音：内置") { Enabled = false };
+        _releaseLabel = new ToolStripMenuItem("释放音：内置") { Enabled = false };
+        var chooseOccupy = new ToolStripMenuItem("选择占用音…", null, (_, _) => ChooseSound(occupy: true));
+        var previewOccupy = new ToolStripMenuItem("试听占用音", null, (_, _) => PlayAlertSound());
+        var chooseRelease = new ToolStripMenuItem("选择释放音…", null, (_, _) => ChooseSound(occupy: false));
+        var previewRelease = new ToolStripMenuItem("试听释放音", null, (_, _) => PlayReleaseSound());
+        var resetSounds = new ToolStripMenuItem("恢复内置音", null, (_, _) => ResetSounds());
         soundMenu.DropDownItems.AddRange(new ToolStripItem[]
         {
-            _soundLabelItem, new ToolStripSeparator(),
-            chooseSound, previewSound, new ToolStripSeparator(), resetSound
+            _occupyLabel, _releaseLabel, new ToolStripSeparator(),
+            chooseOccupy, previewOccupy, new ToolStripSeparator(),
+            chooseRelease, previewRelease, new ToolStripSeparator(),
+            resetSounds
         });
-        UpdateSoundLabel();
+        UpdateSoundLabels();
 
         var pickItem = new ToolStripMenuItem("重新选择", null, (_, _) => RePickCamera());
         var exitItem = new ToolStripMenuItem("退出", null, (_, _) => ExitApp());
@@ -152,31 +157,17 @@ internal sealed class TrayApp : ApplicationContext
         _statusItem.Text = $"占用中：{(string.IsNullOrEmpty(proc) ? "未知程序" : proc)}";
     }
 
-    // 释放时的提示音：单声较低的长音，与「占用」明显区分
+    // 释放提示音：优先用自定义文件，否则内置单声低音
     private void PlayReleaseSound()
     {
+        if (SoundPlayerEx.TryPlayFile(_config.ReleaseSound)) return;
         PlayTonePattern((520, 280, 0));
     }
 
     private void PlayAlertSound()
     {
-        // 配了自定义 wav 就用它；否则用内置音型（不依赖系统声音方案）
-        var path = _config.SoundFile;
-        if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
-        {
-            try
-            {
-                using var player = new SoundPlayer(path!);
-                player.Play();
-                return;
-            }
-            catch
-            {
-                // 打不开就退回内置音
-            }
-        }
-
-        // 占用：两声短促的高音
+        // 优先用自定义文件（mp3/wav 均可），否则内置两声高音
+        if (SoundPlayerEx.TryPlayFile(_config.OccupySound)) return;
         PlayTonePattern((880, 140, 90), (880, 140, 0));
     }
 
@@ -230,36 +221,42 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
-    private void ChooseSound()
+    private void ChooseSound(bool occupy)
     {
         using var dlg = new OpenFileDialog
         {
-            Title = "选择提示音",
-            Filter = "WAV 音频 (*.wav)|*.wav|所有文件 (*.*)|*.*",
+            Title = occupy ? "选择占用音" : "选择释放音",
+            Filter = "音频文件 (*.mp3;*.wav)|*.mp3;*.wav|所有文件 (*.*)|*.*",
             CheckFileExists = true
         };
-        if (dlg.ShowDialog() == DialogResult.OK)
-        {
-            _config.SoundFile = dlg.FileName;
-            _config.Save();
-            UpdateSoundLabel();
-        }
-    }
+        if (dlg.ShowDialog() != DialogResult.OK) return;
 
-    private void ResetSound()
-    {
-        _config.SoundFile = null;
+        if (occupy) _config.OccupySound = dlg.FileName;
+        else _config.ReleaseSound = dlg.FileName;
+
         _config.Save();
-        UpdateSoundLabel();
+        UpdateSoundLabels();
+
+        // 选完立即试听
+        if (occupy) PlayAlertSound(); else PlayReleaseSound();
     }
 
-    private void UpdateSoundLabel()
+    private void ResetSounds()
     {
-        _soundLabelItem.Text = "当前：" +
-            (string.IsNullOrWhiteSpace(_config.SoundFile)
-                ? "系统默认"
-                : Path.GetFileName(_config.SoundFile));
+        _config.OccupySound = null;
+        _config.ReleaseSound = null;
+        _config.Save();
+        UpdateSoundLabels();
     }
+
+    private void UpdateSoundLabels()
+    {
+        _occupyLabel.Text = "占用音：" + DescribeSound(_config.OccupySound);
+        _releaseLabel.Text = "释放音：" + DescribeSound(_config.ReleaseSound);
+    }
+
+    private static string DescribeSound(string? path) =>
+        string.IsNullOrWhiteSpace(path) ? "内置" : Path.GetFileName(path);
 
     private void RePickCamera()
     {

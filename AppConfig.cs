@@ -13,8 +13,11 @@ internal sealed class AppConfig
     /// <summary>设备友好名称，仅用于界面显示。</summary>
     public string DeviceName { get; set; } = "";
 
-    /// <summary>自定义提示音 wav 路径；留空则使用系统提示音。</summary>
-    public string? SoundFile { get; set; }
+    /// <summary>自定义「占用」提示音路径（支持 mp3/wav）；留空则用内置音调。</summary>
+    public string? OccupySound { get; set; }
+
+    /// <summary>自定义「释放」提示音路径（支持 mp3/wav）；留空则用内置音调。</summary>
+    public string? ReleaseSound { get; set; }
 
     /// <summary>两次提醒之间的最小间隔秒数，避免设备反复开关流导致连续响。</summary>
     public int CooldownSeconds { get; set; } = 5;
