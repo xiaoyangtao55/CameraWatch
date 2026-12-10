@@ -111,12 +111,14 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (!inUse)
         {
-            // 释放后把状态恢复到设备名
+            // 释放：恢复状态显示，并播放一声“已释放”提示音
             try
             {
                 _marshal.BeginInvoke(new Action(() =>
                 {
-                    if (_monitor is not null) _statusItem.Text = _config.DeviceName;
+                    if (_monitor is null) return;
+                    _statusItem.Text = _config.DeviceName;
+                    PlayReleaseSound();
                 }));
             }
             catch (ObjectDisposedException) { }
@@ -148,6 +150,19 @@ internal sealed class TrayApp : ApplicationContext
         _tray.ShowBalloonTip(8000, "摄像头被占用", body, ToolTipIcon.Warning);
         PlayAlertSound();
         _statusItem.Text = $"占用中：{(string.IsNullOrEmpty(proc) ? "未知程序" : proc)}";
+    }
+
+    // 释放时的提示音：用更轻的系统默认提示音，与「占用」区分开
+    private void PlayReleaseSound()
+    {
+        try
+        {
+            SystemSounds.Beep.Play();
+        }
+        catch
+        {
+            // 播放失败忽略
+        }
     }
 
     private void PlayAlertSound()
