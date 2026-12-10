@@ -152,39 +152,53 @@ internal sealed class TrayApp : ApplicationContext
         _statusItem.Text = $"占用中：{(string.IsNullOrEmpty(proc) ? "未知程序" : proc)}";
     }
 
-    // 释放时的提示音：用更轻的系统默认提示音，与「占用」区分开
+    // 释放时的提示音：单声较低的长音，与「占用」明显区分
     private void PlayReleaseSound()
     {
-        try
-        {
-            SystemSounds.Beep.Play();
-        }
-        catch
-        {
-            // 播放失败忽略
-        }
+        PlayTonePattern((520, 280, 0));
     }
 
     private void PlayAlertSound()
     {
-        try
+        // 配了自定义 wav 就用它；否则用内置音型（不依赖系统声音方案）
+        var path = _config.SoundFile;
+        if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
         {
-            var path = _config.SoundFile;
-            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+            try
             {
                 using var player = new SoundPlayer(path!);
                 player.Play();
+                return;
             }
-            else
+            catch
             {
-                // 系统默认通知音（Windows 声音方案里的「通知」音）
-                SystemSounds.Asterisk.Play();
+                // 打不开就退回内置音
             }
         }
-        catch
+
+        // 占用：两声短促的高音
+        PlayTonePattern((880, 140, 90), (880, 140, 0));
+    }
+
+    // 在后台线程按顺序播放一组 (频率Hz, 时长ms, 之后停顿ms) 的音，避免阻塞 UI。
+    // Console.Beep 走默认音频设备，不受 Windows 声音方案/通知音影响。
+    private static void PlayTonePattern(params (int Freq, int Ms, int GapMs)[] notes)
+    {
+        Task.Run(() =>
         {
-            // 播放失败不影响通知
-        }
+            try
+            {
+                foreach (var (freq, ms, gap) in notes)
+                {
+                    Console.Beep(freq, ms);
+                    if (gap > 0) Thread.Sleep(gap);
+                }
+            }
+            catch
+            {
+                // 某些环境不支持 Console.Beep，忽略即可
+            }
+        });
     }
 
     private static string GetProcessName(uint? pid)
