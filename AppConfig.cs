@@ -25,6 +25,9 @@ internal sealed class AppConfig
     private static string Dir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CameraWatch");
 
+    /// <summary>配置/日志所在目录。</summary>
+    public static string DirectoryPath => Dir;
+
     private static string FilePath => Path.Combine(Dir, "config.json");
 
     public static AppConfig Load()

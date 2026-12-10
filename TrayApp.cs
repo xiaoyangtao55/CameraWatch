@@ -48,6 +48,8 @@ internal sealed class TrayApp : ApplicationContext
         UpdateSoundLabels();
 
         var pickItem = new ToolStripMenuItem("重新选择", null, (_, _) => RePickCamera());
+        var openDirItem = new ToolStripMenuItem("打开配置目录", null, (_, _) => OpenConfigDir());
+        var openLogItem = new ToolStripMenuItem("打开日志", null, (_, _) => OpenLog());
         var exitItem = new ToolStripMenuItem("退出", null, (_, _) => ExitApp());
 
         var menu = new ContextMenuStrip();
@@ -57,6 +59,8 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(soundMenu);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(pickItem);
+        menu.Items.Add(openDirItem);
+        menu.Items.Add(openLogItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(exitItem);
 
@@ -95,12 +99,14 @@ internal sealed class TrayApp : ApplicationContext
 
             _statusItem.Text = _config.DeviceName;
             _tray.Text = TruncateTooltip($"CameraWatch · {_config.DeviceName}");
+            CameraLogger.Log($"开始监控：{_config.DeviceName}");
         }
         catch (Exception ex)
         {
             _statusItem.Text = "启动失败";
             _tray.ShowBalloonTip(8000, "CameraWatch 启动失败",
                 $"无法开始监控「{_config.DeviceName}」：{ex.Message}", ToolTipIcon.Error);
+            CameraLogger.Log($"启动监控失败：{_config.DeviceName}：{ex.Message}");
         }
     }
 
@@ -110,12 +116,14 @@ internal sealed class TrayApp : ApplicationContext
         _monitor.UsageChanged -= OnUsageChanged;
         _monitor.Dispose();
         _monitor = null;
+        CameraLogger.Log($"停止监控：{_config.DeviceName}");
     }
 
     private void OnUsageChanged(bool inUse, uint? pid)
     {
         if (!inUse)
         {
+            CameraLogger.Log($"释放：{_config.DeviceName}");
             // 释放：恢复状态显示，并播放一声“已释放”提示音
             try
             {
@@ -130,12 +138,15 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
-        // 冷却，避免个别程序反复开关流导致连续响铃
+        // 先记录日志（不受冷却影响，真实的状态变化都记下来）
+        var proc = GetProcessName(pid);
+        CameraLogger.Log($"占用：{_config.DeviceName}  by {(string.IsNullOrEmpty(proc) ? "未知程序" : proc)} (PID {(pid?.ToString() ?? "?")})");
+
+        // 冷却，避免个别程序反复开关流导致连续响铃（仅作用于提醒，不影响日志）
         var now = DateTime.UtcNow;
         if ((now - _lastAlertUtc).TotalSeconds < Math.Max(0, _config.CooldownSeconds)) return;
         _lastAlertUtc = now;
 
-        var proc = GetProcessName(pid);
         try
         {
             _marshal.BeginInvoke(new Action(() => ShowAlert(proc, pid)));
@@ -259,6 +270,46 @@ internal sealed class TrayApp : ApplicationContext
 
     private static string DescribeSound(string? path) =>
         string.IsNullOrWhiteSpace(path) ? "内置" : Path.GetFileName(path);
+
+    private void OpenConfigDir()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppConfig.DirectoryPath);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{AppConfig.DirectoryPath}\"",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("打开配置目录失败：" + ex.Message, "CameraWatch",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void OpenLog()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppConfig.DirectoryPath);
+            if (!File.Exists(CameraLogger.LogPath))
+                File.WriteAllText(CameraLogger.LogPath, "");
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = CameraLogger.LogPath,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("打开日志失败：" + ex.Message, "CameraWatch",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
 
     private void RePickCamera()
     {
