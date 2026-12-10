@@ -20,4 +20,9 @@
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Remove="Assets\*.mp3" />
+    <EmbeddedResource Include="Assets\*.mp3" />
+  </ItemGroup>
+
 </Project>

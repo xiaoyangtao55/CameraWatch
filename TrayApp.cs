@@ -157,17 +157,19 @@ internal sealed class TrayApp : ApplicationContext
         _statusItem.Text = $"占用中：{(string.IsNullOrEmpty(proc) ? "未知程序" : proc)}";
     }
 
-    // 释放提示音：优先用自定义文件，否则内置单声低音
+    // 释放提示音：自定义文件 > 内置 mp3 > 控制台音调兜底
     private void PlayReleaseSound()
     {
         if (SoundPlayerEx.TryPlayFile(_config.ReleaseSound)) return;
+        if (SoundPlayerEx.TryPlayFile(BuiltinSounds.ReleasePath)) return;
         PlayTonePattern((520, 280, 0));
     }
 
     private void PlayAlertSound()
     {
-        // 优先用自定义文件（mp3/wav 均可），否则内置两声高音
+        // 自定义文件 > 内置 mp3 > 控制台音调兜底
         if (SoundPlayerEx.TryPlayFile(_config.OccupySound)) return;
+        if (SoundPlayerEx.TryPlayFile(BuiltinSounds.OccupyPath)) return;
         PlayTonePattern((880, 140, 90), (880, 140, 0));
     }
 
